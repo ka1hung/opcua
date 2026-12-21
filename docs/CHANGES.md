@@ -144,3 +144,7 @@
 - **用戶端憑證檢查**：`Options.VerifyServer` 在開通道前檢查伺服器憑證（可做 TOFU）；`Options.ApplicationName`；`EndpointInfo.Thumbprint`、`CertThumbprint`。
 - **伺服器 session 資訊**：`Server.SessionOf(ctx)` 在寫入、方法、確認警報回呼取得用戶端；`SessionInfo` 增加 ClientName、ClientAddr、Created、MonitoredItems；`Server.CloseSession`。
 - **`certs.Store`**：`Trusted`、`Untrust`、`DeleteRejected`。
+
+## v0.2.4（2026-12-21）
+
+- **`server` 參照索引**：`AddressSpace.addRefLocked` 原本每加一個參照都用 `hasRef` 線性掃描來源與目標節點的所有參照，型別節點（BaseDataVariableType）與大資料夾的參照數隨點數成長，`AddVariable` 整體是 O(n²)（4 萬點 1 分鐘、24 萬點半小時以上）。`Node` 增加 `refIdx`，參照超過 64 個時建索引，`Node.addRef` / `Node.dropRefs` 同步維護。

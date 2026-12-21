@@ -4,7 +4,7 @@
 
 Every difference from the gopcua base is listed in [docs/CHANGES.md](docs/CHANGES.md) (Chinese only).
 
-## Unreleased
+## v0.2.4 (2026-12-21)
 
 - Server: `AddVariable` no longer slows down with many points. Each point used to scan every reference of the type definition and the parent folder, so 40,000 points took a minute and 240,000 more than half an hour; nodes with many references are now indexed, 240,000 points load in seconds and use about 180 MB less memory.
 - README: security policies (Aes128, Aes256), limits and memory figures for many points, disconnecting clients, uatester.
