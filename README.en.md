@@ -91,6 +91,71 @@ out, err := c.Call(ctx, "ns=2;s=Plant", "ns=2;s=Plant.Reset", "maintenance")
 avg, err := c.HistoryProcessed(ctx, "ns=2;s=AHU01_Temp", client.Average, start, end, 10*time.Minute)
 ```
 
+## Security policies
+
+Policies `server.EnableSecurity` accepts:
+
+| Policy | Notes |
+|---|---|
+| `Aes256_Sha256_RsaPss` | Newest and strongest; use it for new projects |
+| `Aes128_Sha256_RsaOaep` | Newer policy, strong enough, a little cheaper than Aes256 |
+| `Basic256Sha256` | Most common on existing systems, widest compatibility |
+| `Basic256`, `Basic128Rsa15` | Deprecated by the specification (SHA-1); enable only for very old devices |
+| `None` | No security; next to other policies it serves endpoint discovery only, not sessions |
+
+Each policy goes with `ua.MessageSecurityModeSign` or `ua.MessageSecurityModeSignAndEncrypt`. Enable several so that each upper system picks its own:
+
+```go
+server.EnableSecurity("Aes256_Sha256_RsaPss", ua.MessageSecurityModeSignAndEncrypt),
+server.EnableSecurity("Aes128_Sha256_RsaOaep", ua.MessageSecurityModeSignAndEncrypt),
+server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
+```
+
+The client picks the most secure endpoint with `client.Auto(...)`, or a given one with `client.Explicit("Aes256_Sha256_RsaPss", "SignAndEncrypt")`.
+
+## Many points
+
+By default the server allows 10 subscriptions per session and 10,000 items per subscription: at most 100,000 points per connection. Raise them with `server.SetLimits` for more:
+
+```go
+server.SetLimits(server.Limits{
+	MaxSubscriptionsPerSession:       20,
+	MaxMonitoredItemsPerSubscription: 50000, // up to 1,000,000 points per connection
+}),
+```
+
+The client's `Subscribe` takes any number of points; it splits them by the server's limits and opens more subscriptions as needed.
+
+For reference (240,000 points, every point updated each second, all subscribed by one client, Aes256 SignAndEncrypt, Linux amd64):
+
+| | Memory (RSS) |
+|---|---|
+| Server with 240,000 points, no subscriptions | about 420 MB |
+| Server, all 240,000 points subscribed | 650–950 MB, peak about 1.1 GB |
+| Client subscribed to 240,000 points | about 130–155 MB |
+
+Subscribing to 240,000 points takes about 11 seconds. On a gateway with little memory, measure first with uatester.
+
+## Disconnecting clients
+
+When an account is disabled, close the sessions it already has:
+
+```go
+for _, s := range srv.Stats().Sessions {
+	if s.User == "someone" {
+		_ = srv.CloseSession(s.ID)
+	}
+}
+```
+
+`CloseSession` deletes the session and its subscriptions. The client gets `Bad_SessionIdInvalid` on its next request and usually reconnects. To keep it out:
+
+- `UserNameAuthenticator` must check the account's **current** state on every call (not a result cached at login), so the reconnect is refused.
+- Do not enable `ua.UserTokenTypeAnonymous` if the client must not come back anonymously to read.
+- If the variables' `CanRead` / `CanWrite` also check the current state, subscriptions stop sending values at once (`BadUserAccessDenied`), even before the session is closed.
+
+`srv.SessionOf(ctx)` tells write, method and acknowledge callbacks which client the request came from.
+
 ## Layout
 
 | Path | Contents |
@@ -104,9 +169,33 @@ avg, err := c.HistoryProcessed(ctx, "ns=2;s=AHU01_Temp", client.Average, start, 
 | `tests/` | Integration and conformance tests |
 | `docs/` | Change log against gopcua, interop results |
 
-## Test tool
+## Test tool: uatester
 
-The simulated server, field diagnostics and load tests live in a separate project, **uatester** (`ka1hung/uatester`): a Windows desktop app and the `uatest` command line tool, which also runs on armv7.
+[**uatester**](https://github.com/ka1hung/uatester) is an OPC UA test tool built on this package: a simulated server and a client that can test each other, or other products (UaExpert, SCADA, PLCs). It follows the latest opcua release: when opcua publishes a new version, uatester is updated automatically.
+
+| Edition | Used for |
+|---|---|
+| Desktop `uatester` (Windows / macOS / Linux) | One window on a laptop with both server and client: simulated points, manual values, alarms and events, history charts, certificate trust, connected clients |
+| Command line `uatest` (Windows / macOS / Linux amd64, arm64, armv7) | Long runs on headless controllers and quick field diagnostics; a single executable, nothing to install |
+
+**Download** from [uatester Releases](https://github.com/ka1hung/uatester/releases), or build the command line tool (Go 1.26 or later):
+
+```
+go install github.com/ka1hung/uatester/cmd/uatest@latest
+```
+
+**Common commands**:
+
+```
+uatest server    -addr 0.0.0.0:4840 -points 3000 -interval 500ms          # simulated server
+uatest endpoints -ep opc.tcp://192.168.1.10:4840                           # endpoints and security
+uatest browse    -ep opc.tcp://192.168.1.10:4840 -node i=85                # browse
+uatest read      -ep ... -node "ns=2;s=P0000_Temp"                         # read
+uatest subscribe -ep ... -node "ns=2;s=P0000_Temp" -interval 500ms         # subscribe
+uatest stress    -ep ... -clients 10 -points 3000 -duration 5m             # load test
+```
+
+Use `-security auto` or `-security Aes256_Sha256_RsaPss:SignAndEncrypt` for security; `uatest <command> -h` lists every flag. See the [uatester README](https://github.com/ka1hung/uatester#readme) for the rest.
 
 ## Testing
 

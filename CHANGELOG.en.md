@@ -4,6 +4,11 @@
 
 Every difference from the gopcua base is listed in [docs/CHANGES.md](docs/CHANGES.md) (Chinese only).
 
+## Unreleased
+
+- Server: `AddVariable` no longer slows down with many points. Each point used to scan every reference of the type definition and the parent folder, so 40,000 points took a minute and 240,000 more than half an hour; nodes with many references are now indexed, 240,000 points load in seconds and use about 180 MB less memory.
+- README: security policies (Aes128, Aes256), limits and memory figures for many points, disconnecting clients, uatester.
+
 ## v0.2.3 (2026-11-25)
 
 - Client `Subscribe` takes any number of nodes: items are created in calls of at most the server's MaxMonitoredItemsPerCall, and another subscription is opened when one is full (Bad_TooManyMonitoredItems). Before, all items went in one call and failed above the server's limit. `Subscription.Count()` reports how many subscriptions are used.

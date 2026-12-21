@@ -4,6 +4,11 @@
 
 與 gopcua 基準的逐項差異見 [docs/CHANGES.md](docs/CHANGES.md)。
 
+## 未發布
+
+- 伺服器：`AddVariable` 加上大量點位時不再變慢。之前每加一個點都會掃過型別節點與父資料夾的所有參照，4 萬點要 1 分鐘、24 萬點超過半小時；現在參照多的節點會建索引，24 萬點幾秒內建完，記憶體也少了約 180 MB。
+- README：加密原則（Aes128、Aes256）、大量點位的上限設定與記憶體參考數據、中斷用戶端連線、uatester 說明。
+
 ## v0.2.3（2026-11-25）
 
 - 用戶端 `Subscribe` 不限點數：依伺服器的 MaxMonitoredItemsPerCall 分批建立監控項目；訂閱滿了（Bad_TooManyMonitoredItems）自動再開一個訂閱。之前一次全部送出，超過伺服器上限（本套件伺服器預設單一請求 5,000 個）就整個失敗。`Subscription.Count()` 回報用了幾個訂閱。

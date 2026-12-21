@@ -84,6 +84,10 @@ type Node struct {
 
 	// guarded by AddressSpace.mu
 	refs []reference
+	// refIdx indexes refs once there are more than refIndexMin of them, so
+	// that adding a reference to a node with many (a type definition, a
+	// folder of many points) does not scan them all; nil below that.
+	refIdx map[refKey]struct{}
 
 	// monitored items of the Value attribute; guarded by mu
 	items map[*monitoredItem]struct{}
@@ -194,15 +198,65 @@ func (s *AddressSpace) addRef(source, refType, target *ua.NodeID) {
 }
 
 func (s *AddressSpace) addRefLocked(source, refType, target *ua.NodeID) {
-	if src := s.nodes[key(source)]; src != nil && !hasRef(src.refs, refType, target, true) {
-		src.refs = append(src.refs, reference{refType: refType, target: target, forward: true})
+	if src := s.nodes[key(source)]; src != nil {
+		src.addRef(reference{refType: refType, target: target, forward: true})
 	}
-	if tgt := s.nodes[key(target)]; tgt != nil && !hasRef(tgt.refs, refType, source, false) {
-		tgt.refs = append(tgt.refs, reference{refType: refType, target: source, forward: false})
+	if tgt := s.nodes[key(target)]; tgt != nil {
+		tgt.addRef(reference{refType: refType, target: source, forward: false})
 	}
 	if refType.Namespace() == 0 && refType.IntID() == id.HasSubtype {
 		s.resetSubtypes()
 	}
+}
+
+// refIndexMin is the number of references above which a node indexes
+// them.
+const refIndexMin = 64
+
+type refKey struct {
+	refType, target string
+	forward         bool
+}
+
+func (r reference) key() refKey {
+	return refKey{refType: key(r.refType), target: key(r.target), forward: r.forward}
+}
+
+// addRef appends r unless the node already has it.
+func (n *Node) addRef(r reference) {
+	if n.refIdx != nil {
+		k := r.key()
+		if _, ok := n.refIdx[k]; ok {
+			return
+		}
+		n.refIdx[k] = struct{}{}
+		n.refs = append(n.refs, r)
+		return
+	}
+	if hasRef(n.refs, r.refType, r.target, r.forward) {
+		return
+	}
+	n.refs = append(n.refs, r)
+	if len(n.refs) > refIndexMin {
+		n.refIdx = make(map[refKey]struct{}, 2*len(n.refs))
+		for _, x := range n.refs {
+			n.refIdx[x.key()] = struct{}{}
+		}
+	}
+}
+
+// dropRefs removes the node's references to target.
+func (n *Node) dropRefs(target *ua.NodeID) {
+	out := n.refs[:0]
+	for _, r := range n.refs {
+		if !sameID(r.target, target) {
+			out = append(out, r)
+		} else if n.refIdx != nil {
+			delete(n.refIdx, r.key())
+		}
+	}
+	clear(n.refs[len(out):])
+	n.refs = out
 }
 
 func hasRef(refs []reference, refType, target *ua.NodeID, forward bool) bool {
@@ -233,7 +287,7 @@ func (s *AddressSpace) remove(nodeID *ua.NodeID) []*Node {
 		for _, r := range n.refs {
 			// Drop the reverse side of every reference.
 			if t := s.nodes[key(r.target)]; t != nil {
-				t.refs = dropRefs(t.refs, n.id)
+				t.dropRefs(n.id)
 			}
 		}
 		for _, r := range n.refs {
@@ -268,16 +322,6 @@ func hasInverseOwner(refs []reference) bool {
 		}
 	}
 	return false
-}
-
-func dropRefs(refs []reference, target *ua.NodeID) []reference {
-	out := refs[:0]
-	for _, r := range refs {
-		if !sameID(r.target, target) {
-			out = append(out, r)
-		}
-	}
-	return out
 }
 
 // refsOf returns a copy of a node's references.
