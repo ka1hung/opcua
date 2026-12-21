@@ -1,0 +1,76 @@
+# Publishes a release when the newest version heading in CHANGELOG.md has
+# no tag yet. To release: change "## 未發布" / "## Unreleased" to
+# "## vX.Y.Z（日期）" / "## vX.Y.Z (date)" in both changelogs and push to
+# main. This workflow runs the unit tests, then creates the tag vX.Y.Z and a
+# GitHub release whose notes are that version's changelog sections.
+name: release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - CHANGELOG.md
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Version from CHANGELOG.md
+        id: version
+        run: |
+          v=$(grep -m1 -oE '^## v[0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md | sed 's/^## //')
+          if [ -z "$v" ]; then
+            echo "no version heading in CHANGELOG.md"; exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/$v" >/dev/null; then
+            echo "$v is already released"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "releasing $v"
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-go@v6
+        if: steps.version.outputs.new == 'true'
+        with:
+          go-version-file: go.mod
+
+      - name: Unit tests
+        if: steps.version.outputs.new == 'true'
+        run: go test -count=1 ./...
+
+      - name: Release notes
+        if: steps.version.outputs.new == 'true'
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          section() { awk -v v="## $V" 'index($0, v) == 1 {on=1; next} /^## /{on=0} on' "$1"; }
+          {
+            section CHANGELOG.md
+            echo
+            echo "---"
+            echo
+            section CHANGELOG.en.md
+          } > notes.md
+          cat notes.md
+
+      - name: Tag and release
+        if: steps.version.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.version.outputs.version }}
+        run: gh release create "$V" --target "$GITHUB_SHA" --title "$V" --notes-file notes.md
