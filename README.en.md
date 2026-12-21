@@ -171,7 +171,7 @@ for _, s := range srv.Stats().Sessions {
 
 ## Test tool: uatester
 
-[**uatester**](https://github.com/ka1hung/uatester) is an OPC UA test tool built on this package: a simulated server and a client that can test each other, or other products (UaExpert, SCADA, PLCs). It follows the latest opcua release: when opcua publishes a new version, uatester is updated automatically.
+[**uatester**](https://github.com/ka1hung/uatester) is an OPC UA test tool built on this package: a simulated server and a client that can test each other, or other products (UaExpert, SCADA, PLCs). After each opcua release, uatester is upgraded to it separately, by hand.
 
 | Edition | Used for |
 |---|---|

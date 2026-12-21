@@ -171,7 +171,7 @@ for _, s := range srv.Stats().Sessions {
 
 ## 測試工具：uatester
 
-[**uatester**](https://github.com/ka1hung/uatester) 是用本套件做的 OPC UA 測試工具，一個模擬伺服器加一個用戶端，可以互相測試，也可以拿來測其他廠牌的產品（UaExpert、SCADA、PLC）。它永遠跟著 opcua 的最新版本，opcua 發布新版後，uatester 會自動收到更新。
+[**uatester**](https://github.com/ka1hung/uatester) 是用本套件做的 OPC UA 測試工具，一個模擬伺服器加一個用戶端，可以互相測試，也可以拿來測其他廠牌的產品（UaExpert、SCADA、PLC）。opcua 發布新版後，uatester 會另外手動升級到新版。
 
 | 版本 | 用在哪裡 |
 |---|---|
