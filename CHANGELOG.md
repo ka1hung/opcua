@@ -4,6 +4,10 @@
 
 與 gopcua 基準的逐項差異見 [docs/CHANGES.md](docs/CHANGES.md)。
 
+## 未發布
+
+- 伺服器：訂閱編號改從隨機值起算。之前每個伺服器都從 1 起算，伺服器重新啟動或重建後，有多個訂閱的用戶端（gopcua 與本套件）重連時逐一刪除舊編號再重建，會刪到自己剛重建好、編號相同的訂閱，8 個可能只剩 1 個，兩邊都沒有錯誤訊息。
+
 ## v0.2.5（2026-12-22）
 
 - 伺服器：`Limits` 增加 `MaxMonitoredItemsPerSession` 與 `MaxMonitoredItems`（整台伺服器）監控項目上限，超過的項目回 `BadTooManyMonitoredItems`。預設 0，不限制。
