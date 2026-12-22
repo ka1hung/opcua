@@ -309,3 +309,83 @@ func TestRemovedDirectoriesAreRecreated(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rej, 1)
 }
+
+// A file overwritten under the same name is noticed, though that does not
+// change the directory.
+func TestOverwrittenFileIsNoticed(t *testing.T) {
+	overwrite := func(t *testing.T, dir, name string, b []byte) {
+		t.Helper()
+		before, err := os.Stat(dir)
+		require.NoError(t, err)
+		file := filepath.Join(dir, name)
+		old, err := os.Stat(file)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(file, b, 0o644))
+		// The two files may have the same size, and both writes may fall in
+		// one tick of the file system's clock.
+		later := old.ModTime().Add(time.Second)
+		require.NoError(t, os.Chtimes(file, later, later))
+		// Whatever the file system does, only the file tells of the change.
+		require.NoError(t, os.Chtimes(dir, before.ModTime(), before.ModTime()))
+	}
+
+	t.Run("trusted", func(t *testing.T) {
+		s := openStore(t, Options{})
+		a, b := issue(t, nil, "a", false, nil), issue(t, nil, "b", false, nil)
+		require.NoError(t, os.WriteFile(filepath.Join(s.trustedCerts(), "app.der"), a.cert.Raw, 0o644))
+		require.NoError(t, s.Validate(a.cert.Raw, ""))
+		overwrite(t, s.trustedCerts(), "app.der", b.cert.Raw)
+		require.NoError(t, s.Validate(b.cert.Raw, ""))
+		require.ErrorIs(t, s.Validate(a.cert.Raw, ""), ua.StatusBadCertificateUntrusted)
+	})
+
+	t.Run("issuers", func(t *testing.T) {
+		s := openStore(t, Options{})
+		ca1, ca2 := issue(t, nil, "ca1", true, nil), issue(t, nil, "ca2", true, nil)
+		app := issue(t, ca2, "app", false, nil)
+		require.NoError(t, os.WriteFile(filepath.Join(s.issuerCerts(), "ca.der"), ca1.cert.Raw, 0o644))
+		require.ErrorIs(t, s.Validate(app.cert.Raw, ""), ua.StatusBadCertificateChainIncomplete)
+		overwrite(t, s.issuerCerts(), "ca.der", ca2.cert.Raw)
+		require.ErrorIs(t, s.Validate(app.cert.Raw, ""), ua.StatusBadCertificateUntrusted, "the chain is complete now")
+	})
+
+	for _, crlDir := range []string{"trusted", "issuers"} {
+		t.Run(crlDir+" crl", func(t *testing.T) {
+			s := openStore(t, Options{})
+			ca := issue(t, nil, "ca", true, nil)
+			app := issue(t, ca, "app", false, nil)
+			put(t, s.trustedCerts(), ca.cert)
+			dir := filepath.Join(s.Dir(), crlDir, "crl")
+			crl := func(number int64, revoked ...*issued) []byte {
+				tmpl := &x509.RevocationList{
+					Number:     big.NewInt(number),
+					ThisUpdate: time.Now().Add(-time.Hour),
+					NextUpdate: time.Now().Add(24 * time.Hour),
+				}
+				for _, r := range revoked {
+					tmpl.RevokedCertificateEntries = append(tmpl.RevokedCertificateEntries, x509.RevocationListEntry{
+						SerialNumber: r.cert.SerialNumber, RevocationTime: time.Now().Add(-time.Minute),
+					})
+				}
+				b, err := x509.CreateRevocationList(rand.Reader, tmpl, ca.cert, ca.key)
+				require.NoError(t, err)
+				return b
+			}
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "ca.crl"), crl(1), 0o644))
+			require.NoError(t, s.Validate(app.cert.Raw, ""))
+			overwrite(t, dir, "ca.crl", crl(2, app))
+			require.ErrorIs(t, s.Validate(app.cert.Raw, ""), ua.StatusBadCertificateRevoked)
+		})
+	}
+}
+
+// Unchanged directories are not read again.
+func TestUnchangedStoreIsNotReloaded(t *testing.T) {
+	s := openStore(t, Options{})
+	app := issue(t, nil, "app", false, nil)
+	put(t, s.trustedCerts(), app.cert)
+	require.NoError(t, s.Validate(app.cert.Raw, ""))
+	loaded := s.trusted[0]
+	require.NoError(t, s.Validate(app.cert.Raw, ""))
+	require.Same(t, loaded, s.trusted[0])
+}
