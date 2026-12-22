@@ -5,6 +5,7 @@ import (
 	"math"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ka1hung/opcua/ua"
@@ -120,6 +121,8 @@ type subscriptionManager struct {
 	subs     map[uint32]*subscription
 	nextSub  uint32
 	nextItem uint32
+
+	items atomic.Int64 // monitored items of all subscriptions
 }
 
 func newSubscriptionManager(srv *Server) *subscriptionManager {
@@ -206,6 +209,7 @@ type subscription struct {
 	priority           uint8
 	enabled            bool
 	items              map[uint32]*monitoredItem
+	stopped            bool // takes no more items
 
 	seq            uint32 // last sequence number sent
 	keepAliveCount uint32
@@ -218,6 +222,49 @@ type subscription struct {
 	poke     chan struct{}
 	done     chan struct{}
 	stopOnce sync.Once
+}
+
+// reserve adds one to n unless that exceeds max; max 0 is no limit.
+func reserve(n *atomic.Int64, max int) bool {
+	if n.Add(1) > int64(max) && max > 0 {
+		n.Add(-1)
+		return false
+	}
+	return true
+}
+
+// addItem adds it, within the limits of the subscription, its session and
+// the server.
+func (sub *subscription) addItem(it *monitoredItem) ua.StatusCode {
+	lim := &sub.srv.cfg.limits
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	if sub.stopped {
+		return ua.StatusBadSubscriptionIDInvalid
+	}
+	if len(sub.items) >= lim.MaxMonitoredItemsPerSubscription {
+		return ua.StatusBadTooManyMonitoredItems
+	}
+	if sub.session != nil && !reserve(&sub.session.items, lim.MaxMonitoredItemsPerSession) {
+		return ua.StatusBadTooManyMonitoredItems
+	}
+	if !reserve(&sub.srv.subs.items, lim.MaxMonitoredItems) {
+		if sub.session != nil {
+			sub.session.items.Add(-1)
+		}
+		return ua.StatusBadTooManyMonitoredItems
+	}
+	sub.items[it.id] = it
+	return ua.StatusOK
+}
+
+// releaseLocked takes n removed items off the counts of the session and
+// the server. Called with sub.mu held.
+func (sub *subscription) releaseLocked(n int) {
+	if sub.session != nil {
+		sub.session.items.Add(-int64(n))
+	}
+	sub.srv.subs.items.Add(-int64(n))
 }
 
 func (sub *subscription) owner() *Session {
@@ -449,6 +496,11 @@ func (s *Server) transferSubscriptions(ctx context.Context, r *Request) (ua.Resp
 			results[i] = &ua.TransferResult{StatusCode: ua.StatusBadUserAccessDenied}
 			continue
 		}
+		// The items count for the new session from here on.
+		if old != nil {
+			old.items.Add(-int64(len(sub.items)))
+		}
+		r.Session.items.Add(int64(len(sub.items)))
 		sub.session = r.Session
 		sub.lifetimeCount = 0
 		avail := sub.available()
@@ -525,6 +577,8 @@ func (sub *subscription) stop() {
 		sub.mu.Lock()
 		items := sub.items
 		sub.items = map[uint32]*monitoredItem{}
+		sub.stopped = true
+		sub.releaseLocked(len(items))
 		sub.mu.Unlock()
 		for _, it := range items {
 			it.detach()

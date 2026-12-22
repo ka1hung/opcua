@@ -16,6 +16,9 @@ func (s *Server) initServerObject() {
 			return
 		}
 		n.mu.Lock()
+		// The server computes the value, so a write could not change it,
+		// whatever the node set says (EnabledFlag is writable there).
+		n.accessLevel &^= AccessLevelCurrentWrite
 		n.valueFunc = func() *ua.DataValue {
 			v, err := ua.NewVariant(f())
 			if err != nil {

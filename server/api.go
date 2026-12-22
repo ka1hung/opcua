@@ -375,13 +375,18 @@ type SessionInfo struct {
 	ClientURI  string // the client's ApplicationURI
 	ClientName string // the client's ApplicationName
 	// ClientAddr is the remote address of the session's connection.
-	ClientAddr     string
-	User           string
-	Activated      bool
-	Created        time.Time
-	LastActivity   time.Time
-	Subscriptions  int
-	MonitoredItems int
+	ClientAddr string
+	// SecurityPolicyURI and SecurityMode are those of the session's
+	// connection, e.g. ua.SecurityPolicyURIBasic256Sha256 and
+	// ua.MessageSecurityModeSignAndEncrypt.
+	SecurityPolicyURI string
+	SecurityMode      ua.MessageSecurityMode
+	User              string
+	Activated         bool
+	Created           time.Time
+	LastActivity      time.Time
+	Subscriptions     int
+	MonitoredItems    int
 }
 
 // Stats returns the current connections, sessions and subscriptions.
@@ -404,6 +409,9 @@ func (s *Server) sessionInfo(sess *Session) SessionInfo {
 		Activated:    sess.activated,
 		Created:      sess.created,
 		LastActivity: sess.lastActivity,
+
+		SecurityPolicyURI: sess.secPolicy,
+		SecurityMode:      sess.secMode,
 	}
 	if sess.identity != nil && !sess.identity.Anonymous() {
 		info.User = sess.identity.UserName

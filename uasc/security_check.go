@@ -31,6 +31,11 @@ func (s *SecureChannel) SecurityPolicyURI() string {
 	return s.cfg.SecurityPolicyURI
 }
 
+// SecurityMode returns the message security mode the channel was opened with.
+func (s *SecureChannel) SecurityMode() ua.MessageSecurityMode {
+	return s.cfg.SecurityMode
+}
+
 // RemoteCertificate returns the peer's certificate (DER, possibly followed
 // by its chain) the channel was opened with, or nil under the None policy.
 func (s *SecureChannel) RemoteCertificate() []byte {

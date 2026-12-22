@@ -70,17 +70,25 @@ func defaultConfig() *serverConfig {
 }
 
 // Limits bounds the resources one server, session or request may use.
-// Zero values are replaced by the defaults of DefaultLimits.
+// Zero values are replaced by the defaults of DefaultLimits, where a limit
+// that is itself zero there means no limit.
 type Limits struct {
 	MaxConnections                   int
 	MaxSessions                      int
 	MaxSubscriptionsPerSession       int
 	MaxMonitoredItemsPerSubscription int
-	MaxNodesPerRequest               int
-	MaxBrowseContinuationPoints      int
-	MaxPublishRequestsPerSession     int
-	MaxRetransmissionQueue           int
-	MaxQueueSize                     int
+	// MaxMonitoredItemsPerSession and MaxMonitoredItems bound the monitored
+	// items of one session, over all its subscriptions, and of the whole
+	// server. Items above a limit get Bad_TooManyMonitoredItems. The
+	// default, 0, is no limit. A subscription transferred to a session
+	// counts for it but is not refused.
+	MaxMonitoredItemsPerSession  int
+	MaxMonitoredItems            int
+	MaxNodesPerRequest           int
+	MaxBrowseContinuationPoints  int
+	MaxPublishRequestsPerSession int
+	MaxRetransmissionQueue       int
+	MaxQueueSize                 int
 	// RequestsPerChannel bounds the requests of one secure channel that are
 	// handled at the same time.
 	RequestsPerChannel int
@@ -89,6 +97,10 @@ type Limits struct {
 	MinSamplingInterval   time.Duration
 	MinSessionTimeout     time.Duration
 	MaxSessionTimeout     time.Duration
+	// ActivationTimeout is how long a new session may take to log in. A
+	// session not activated by then, e.g. because the password is wrong,
+	// is closed and no longer counts for MaxSessions.
+	ActivationTimeout time.Duration
 	// WriteTimeout bounds a write callback; it then answers Bad_Timeout.
 	WriteTimeout time.Duration
 }
@@ -110,6 +122,7 @@ func DefaultLimits() Limits {
 		MinSamplingInterval:              50 * time.Millisecond,
 		MinSessionTimeout:                10 * time.Second,
 		MaxSessionTimeout:                time.Hour,
+		ActivationTimeout:                30 * time.Second,
 		WriteTimeout:                     5 * time.Second,
 	}
 }
@@ -140,6 +153,7 @@ func (l Limits) withDefaults() Limits {
 	setD(&l.MinSamplingInterval, d.MinSamplingInterval)
 	setD(&l.MinSessionTimeout, d.MinSessionTimeout)
 	setD(&l.MaxSessionTimeout, d.MaxSessionTimeout)
+	setD(&l.ActivationTimeout, d.ActivationTimeout)
 	setD(&l.WriteTimeout, d.WriteTimeout)
 	return l
 }

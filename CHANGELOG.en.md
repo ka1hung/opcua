@@ -4,6 +4,13 @@
 
 Every difference from the gopcua base is listed in [docs/CHANGES.md](docs/CHANGES.md) (Chinese only).
 
+## v0.2.5 (2026-12-22)
+
+- Server: `Limits` has `MaxMonitoredItemsPerSession` and `MaxMonitoredItems` (whole server); items above a limit get `BadTooManyMonitoredItems`. The default, 0, is no limit.
+- Server: a session that does not log in in time, e.g. because the password is wrong, is closed instead of taking a `MaxSessions` place until it times out (up to an hour). The time is `Limits.ActivationTimeout`, 30 seconds by default.
+- Server: `SessionInfo` has `SecurityPolicyURI` and `SecurityMode`.
+- Server: standard variables the server computes itself, such as `ServerDiagnostics.EnabledFlag` (i=2294), are not writable and answer `BadNotWritable`. Before, a write answered `Good` and changed nothing.
+
 ## v0.2.4 (2026-12-21)
 
 - Server: `AddVariable` no longer slows down with many points. Each point used to scan every reference of the type definition and the parent folder, so 40,000 points took a minute and 240,000 more than half an hour; nodes with many references are now indexed, 240,000 points load in seconds and use about 180 MB less memory.

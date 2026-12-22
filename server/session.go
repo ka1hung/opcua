@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ka1hung/opcua/ua"
@@ -60,6 +61,8 @@ type Session struct {
 	clientName string
 	created    time.Time
 	remoteAddr string
+	// items counts the monitored items of the session's subscriptions.
+	items atomic.Int64
 	// clientCert is the leaf certificate of the channel the session was
 	// created on; a session may move only to a channel with the same one.
 	clientCert []byte
@@ -67,6 +70,8 @@ type Session struct {
 	mu           sync.Mutex
 	channelID    uint32
 	sc           *uasc.SecureChannel
+	secPolicy    string // of the channel the session uses, or used last
+	secMode      ua.MessageSecurityMode
 	activated    bool
 	identity     *Identity
 	serverNonce  []byte
@@ -149,6 +154,8 @@ func (m *sessionManager) create(sc *uasc.SecureChannel, name string, timeout tim
 		clientCert:   leafOf(sc.RemoteCertificate()),
 		channelID:    sc.SecureChannelID(),
 		sc:           sc,
+		secPolicy:    sc.SecurityPolicyURI(),
+		secMode:      sc.SecurityMode(),
 		lastActivity: time.Now(),
 		created:      time.Now(),
 		remoteAddr:   remoteAddr(sc),
@@ -242,7 +249,8 @@ func (m *sessionManager) close(s *Session, deleteSubs bool) {
 }
 
 // run closes sessions whose timeout passed without a request
-// (OPC 10000-4 §5.6.2: RevisedSessionTimeout).
+// (OPC 10000-4 §5.6.2: RevisedSessionTimeout), and those that did not log
+// in within ActivationTimeout, however often they tried.
 func (m *sessionManager) run() {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
@@ -254,7 +262,13 @@ func (m *sessionManager) run() {
 			for _, s := range m.list() {
 				s.mu.Lock()
 				idle := now.Sub(s.lastActivity)
+				pending := !s.activated && now.Sub(s.created) > m.srv.cfg.limits.ActivationTimeout
 				s.mu.Unlock()
+				if pending {
+					m.srv.logInfo("session %s from %s was not activated in time", s.id, s.remoteAddr)
+					m.close(s, true)
+					continue
+				}
 				if idle > s.timeout {
 					m.srv.logInfo("session %s timed out after %v", s.id, s.timeout)
 					m.close(s, true)

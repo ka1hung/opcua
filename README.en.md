@@ -124,6 +124,8 @@ server.SetLimits(server.Limits{
 }),
 ```
 
+To keep a misconfigured client from using up the memory, `MaxMonitoredItemsPerSession` bounds the monitored items of one session and `MaxMonitoredItems` those of the whole server (default 0, no limit); items above a limit get `BadTooManyMonitoredItems`.
+
 The client's `Subscribe` takes any number of points; it splits them by the server's limits and opens more subscriptions as needed.
 
 For reference (240,000 points, every point updated each second, all subscribed by one client, Aes256 SignAndEncrypt, Linux amd64):

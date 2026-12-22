@@ -207,10 +207,16 @@ func (s *Server) activateSession(ctx context.Context, r *Request) (ua.Response, 
 
 	newNonce := randomBytes(sessionNonceLength)
 	sess.mu.Lock()
+	if sess.closed {
+		// It ended, e.g. by ActivationTimeout, during the authentication.
+		sess.mu.Unlock()
+		return nil, ua.StatusBadSessionClosed
+	}
 	sess.activated = true
 	sess.identity = who
 	sess.channelID = sc.SecureChannelID()
 	sess.sc = sc
+	sess.secPolicy, sess.secMode = sc.SecurityPolicyURI(), sc.SecurityMode()
 	sess.serverNonce = newNonce
 	sess.mu.Unlock()
 	s.subs.sessionChannelChanged(sess)

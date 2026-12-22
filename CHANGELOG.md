@@ -4,6 +4,13 @@
 
 與 gopcua 基準的逐項差異見 [docs/CHANGES.md](docs/CHANGES.md)。
 
+## v0.2.5（2026-12-22）
+
+- 伺服器：`Limits` 增加 `MaxMonitoredItemsPerSession` 與 `MaxMonitoredItems`（整台伺服器）監控項目上限，超過的項目回 `BadTooManyMonitoredItems`。預設 0，不限制。
+- 伺服器：沒有在時限內登入成功的工作階段（例如密碼錯誤）會關閉，不再佔用 `MaxSessions` 名額到逾時（最長 1 小時）。時限是 `Limits.ActivationTimeout`，預設 30 秒。
+- 伺服器：`SessionInfo` 增加 `SecurityPolicyURI` 與 `SecurityMode`。
+- 伺服器：由伺服器自己計算的標準變數（例如 `ServerDiagnostics.EnabledFlag`，i=2294）改為不可寫，寫入回 `BadNotWritable`。之前回 `Good` 但值沒有改變。
+
 ## v0.2.4（2026-12-21）
 
 - 伺服器：`AddVariable` 加上大量點位時不再變慢。之前每加一個點都會掃過型別節點與父資料夾的所有參照，4 萬點要 1 分鐘、24 萬點超過半小時；現在參照多的節點會建索引，24 萬點幾秒內建完，記憶體也少了約 180 MB。

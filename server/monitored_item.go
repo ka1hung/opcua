@@ -391,9 +391,9 @@ func (s *Server) createItem(sub *subscription, who *Identity, ttr ua.TimestampsT
 		it.mu.Unlock()
 	}
 
-	sub.mu.Lock()
-	sub.items[it.id] = it
-	sub.mu.Unlock()
+	if st := sub.addItem(it); st != ua.StatusOK {
+		return fail(st)
+	}
 
 	if it.isEvent() {
 		s.eventSinks.add(it)
@@ -616,7 +616,10 @@ func (s *Server) deleteMonitoredItems(ctx context.Context, r *Request) (ua.Respo
 	for i, mid := range req.MonitoredItemIDs {
 		sub.mu.Lock()
 		it := sub.items[mid]
-		delete(sub.items, mid)
+		if it != nil {
+			delete(sub.items, mid)
+			sub.releaseLocked(1)
+		}
 		sub.mu.Unlock()
 		if it == nil {
 			results[i] = ua.StatusBadMonitoredItemIDInvalid

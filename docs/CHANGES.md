@@ -148,3 +148,10 @@
 ## v0.2.4（2026-12-21）
 
 - **`server` 參照索引**：`AddressSpace.addRefLocked` 原本每加一個參照都用 `hasRef` 線性掃描來源與目標節點的所有參照，型別節點（BaseDataVariableType）與大資料夾的參照數隨點數成長，`AddVariable` 整體是 O(n²)（4 萬點 1 分鐘、24 萬點半小時以上）。`Node` 增加 `refIdx`，參照超過 64 個時建索引，`Node.addRef` / `Node.dropRefs` 同步維護。
+
+## v0.2.5（2026-12-22）
+
+- **`uasc`**：增加 `SecureChannel.SecurityMode()`。
+- **`server` 監控項目總數**：`Session.items` 與 `subscriptionManager.items` 計數，`subscription.addItem` 在同一個鎖裡檢查三種上限並加入；刪除項目、訂閱結束、TransferSubscriptions 時同步增減。訂閱已結束時不再加入項目（回 `BadSubscriptionIDInvalid`）。
+- **`server` 未啟用的 session**：`sessionManager.run` 依建立時間關閉超過 `ActivationTimeout` 仍未啟用的 session；驗證途中 session 已關閉時，ActivateSession 回 `BadSessionClosed`。
+- **`server` Server 物件的變數**：`initServerObject` 對自行計算值的變數清除 CurrentWrite。

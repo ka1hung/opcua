@@ -124,6 +124,8 @@ server.SetLimits(server.Limits{
 }),
 ```
 
+要防止設定錯誤的用戶端把記憶體吃光，可以用 `MaxMonitoredItemsPerSession` 限制單一工作階段、`MaxMonitoredItems` 限制整台伺服器的監控項目總數（預設 0，不限制）；超過的項目會收到 `BadTooManyMonitoredItems`。
+
 用戶端的 `Subscribe` 不限點數，會依伺服器的上限自動分批、自動多開訂閱。
 
 參考數據（24 萬點、所有點每秒更新、用戶端全部訂閱、Aes256 SignAndEncrypt，Linux amd64）：
