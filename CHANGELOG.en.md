@@ -4,6 +4,10 @@
 
 Every difference from the gopcua base is listed in [docs/CHANGES.md](docs/CHANGES.md) (Chinese only).
 
+## Unreleased
+
+- Server: after `Close()` the old server, with its whole address space, could stay in memory for up to 75 minutes once any client had connected (even just for GetEndpoints). The security token expiry timer of a secure channel was not stopped when the channel ended, and its callback held the whole `Server` through the channel's configuration; an application that closes and rebuilds its server (e.g. to apply new settings) kept one more address space per rebuild. When a channel ends, the timer is now stopped and its reference to the channel cleared (new `uasc.SecureChannel.StopTimers`); stopping alone is not enough, as the Go runtime may keep a stopped timer, with its callback, until the time it was set for.
+
 ## v0.2.5 (2026-12-22)
 
 - Server: `Limits` has `MaxMonitoredItemsPerSession` and `MaxMonitoredItems` (whole server); items above a limit get `BadTooManyMonitoredItems`. The default, 0, is no limit.

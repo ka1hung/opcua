@@ -3,6 +3,7 @@ package uasc
 import (
 	"bytes"
 	"crypto/x509"
+	"sync/atomic"
 	"time"
 
 	"github.com/ka1hung/opcua/ua"
@@ -25,8 +26,56 @@ const (
 type serverTokens struct {
 	lastTokenID uint32
 	pending     *channelInstance // issued, not yet used by the client
-	expiry      *time.Timer
-	opnChannel  uint32 // SecureChannelId in the header of the OPN being handled
+	// expiry closes the channel when the newest token expires; stopped
+	// is set once the channel ended, so that no new timer is armed. Both
+	// are guarded by instancesMu.
+	expiry     *tokenExpiry
+	stopped    bool
+	opnChannel uint32 // SecureChannelId in the header of the OPN being handled
+}
+
+// tokenExpiry closes a server channel when its newest token expires.
+//
+// Its timer refers to the channel only through sc, which stop clears.
+// Timer.Stop alone does not let go of the channel: the runtime only marks
+// the timer and may leave it, with its function and all that refers to, in
+// its timer heap until the time it was set for. The function must therefore
+// not capture the channel, nor a channelInstance, which points to it.
+type tokenExpiry struct {
+	timer *time.Timer
+	sc    atomic.Pointer[SecureChannel] // nil once stopped
+}
+
+// startExpiry arms the expiry of s after d. Called with s.instancesMu held.
+func startExpiry(s *SecureChannel, d time.Duration) *tokenExpiry {
+	e := &tokenExpiry{}
+	e.sc.Store(s)
+	e.timer = time.AfterFunc(d, e.expired)
+	return e
+}
+
+// stop ends the expiry and releases the channel. Called with the channel's
+// instancesMu held. It does not wait for expired, which may be running.
+func (e *tokenExpiry) stop() {
+	e.timer.Stop()
+	e.sc.Store(nil)
+}
+
+// expired is the timer's function. When it runs at the same time as stop,
+// either it finds no channel, or it finds, once it has instancesMu, that
+// this expiry is no longer the channel's: a renewal replaced it or the
+// channel ended.
+func (e *tokenExpiry) expired() {
+	s := e.sc.Load()
+	if s == nil {
+		return
+	}
+	s.instancesMu.Lock()
+	current := s.tokens.expiry == e
+	s.instancesMu.Unlock()
+	if current {
+		_ = s.c.Close()
+	}
 }
 
 func (s *SecureChannel) isServer() bool { return s.serverChannelID != 0 }
@@ -174,22 +223,35 @@ func (s *SecureChannel) activateServerToken(inst *channelInstance, renew bool) {
 	} else {
 		s.activeInstance = inst
 	}
-	s.instancesMu.Unlock()
 
 	// Close the channel if this token expires without a renewal.
 	grace := inst.revisedLifetime + inst.revisedLifetime/4
 	if s.tokens.expiry != nil {
-		s.tokens.expiry.Stop()
+		s.tokens.expiry.stop()
+		s.tokens.expiry = nil
 	}
-	s.tokens.expiry = time.AfterFunc(grace, func() {
-		s.instancesMu.Lock()
-		list := s.instances[inst.secureChannelID]
-		newest := len(list) > 0 && list[len(list)-1] == inst
-		s.instancesMu.Unlock()
-		if newest {
-			_ = s.c.Close()
-		}
-	})
+	if !s.tokens.stopped {
+		s.tokens.expiry = startExpiry(s, grace)
+	}
+	s.instancesMu.Unlock()
+}
+
+// StopTimers stops the token expiry timer of a server channel, releases the
+// timer's reference to the channel and keeps it from being armed again. A
+// server calls it when the channel's connection has ended: the timer would
+// otherwise hold the channel, its Config and whatever the Config's callbacks
+// reference - typically the whole server with its address space - until the
+// token lifetime (up to 75 minutes) has passed, so a closed server could not
+// be garbage collected. StopTimers is safe to call more than once and from
+// any goroutine.
+func (s *SecureChannel) StopTimers() {
+	s.instancesMu.Lock()
+	s.tokens.stopped = true
+	if s.tokens.expiry != nil {
+		s.tokens.expiry.stop()
+		s.tokens.expiry = nil
+	}
+	s.instancesMu.Unlock()
 }
 
 func tokenExpired(inst *channelInstance, now time.Time) bool {

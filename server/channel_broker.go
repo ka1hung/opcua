@@ -114,6 +114,9 @@ func (c *channelBroker) serve(ctx context.Context, conn *uacp.Conn, localCert []
 		delete(c.conns, channelID)
 		c.mu.Unlock()
 		_ = conn.Close()
+		// The channel's token timer would otherwise keep the channel and,
+		// through its Config, this server reachable for up to 75 minutes.
+		sc.StopTimers()
 		c.srv.sessions.channelClosed(channelID)
 		c.srv.logDebug("secure channel %d closed", channelID)
 	}()
