@@ -155,3 +155,7 @@
 - **`server` 監控項目總數**：`Session.items` 與 `subscriptionManager.items` 計數，`subscription.addItem` 在同一個鎖裡檢查三種上限並加入；刪除項目、訂閱結束、TransferSubscriptions 時同步增減。訂閱已結束時不再加入項目（回 `BadSubscriptionIDInvalid`）。
 - **`server` 未啟用的 session**：`sessionManager.run` 依建立時間關閉超過 `ActivationTimeout` 仍未啟用的 session；驗證途中 session 已關閉時，ActivateSession 回 `BadSessionClosed`。
 - **`server` Server 物件的變數**：`initServerObject` 對自行計算值的變數清除 CurrentWrite。
+
+## 未發布
+
+- **訂閱編號隨機起算**（`server`）：`subscriptionManager.nextSub` 以 `crypto/rand` 取起始值（跳過 0 與使用中的編號，uint32 溢位時回繞），前一個伺服器實例的編號在新實例上回 `BadSubscriptionIdInvalid`；剛好重疊的機率約為（舊編號數＋新編號數）/2^32。

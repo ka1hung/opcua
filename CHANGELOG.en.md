@@ -4,6 +4,10 @@
 
 Every difference from the gopcua base is listed in [docs/CHANGES.md](docs/CHANGES.md) (Chinese only).
 
+## Unreleased
+
+- Server: subscription ids start at a random number. They used to start at 1 in every server, so after a server was restarted or rebuilt, a client with several subscriptions (gopcua, this package) that deletes each old id before it recreates the subscription deleted ones it had just recreated: 1 of 8 could be left, with no error on either side.
+
 ## v0.2.5 (2026-12-22)
 
 - Server: `Limits` has `MaxMonitoredItemsPerSession` and `MaxMonitoredItems` (whole server); items above a limit get `BadTooManyMonitoredItems`. The default, 0, is no limit.

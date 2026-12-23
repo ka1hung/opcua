@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/binary"
 	"math"
 	"sort"
 	"sync"
@@ -119,14 +120,38 @@ type subscriptionManager struct {
 
 	mu       sync.Mutex
 	subs     map[uint32]*subscription
-	nextSub  uint32
+	nextSub  uint32 // the last subscription id given out
 	nextItem uint32
 
 	items atomic.Int64 // monitored items of all subscriptions
 }
 
+// newSubscriptionManager starts the subscription ids at a random number, so
+// that ids of an earlier server at the same address are unknown to this one.
+// A client that reconnects after a restart recreates its subscriptions one
+// by one, deleting the old id of each first (gopcua does); if the ids always
+// started at 1, it would delete subscriptions it had just recreated, and
+// neither side would notice.
+//
+// The ids can still overlap by chance: an earlier server that gave out n
+// ids and a new one that gives out m do so with a probability of about
+// (n+m)/2^32.
 func newSubscriptionManager(srv *Server) *subscriptionManager {
-	return &subscriptionManager{srv: srv, subs: make(map[uint32]*subscription)}
+	return &subscriptionManager{
+		srv:     srv,
+		subs:    make(map[uint32]*subscription),
+		nextSub: binary.LittleEndian.Uint32(randomBytes(4)),
+	}
+}
+
+// newID returns an unused subscription id; 0 is not a valid one. Called
+// with m.mu held.
+func (m *subscriptionManager) newID() uint32 {
+	m.nextSub++ // wraps around
+	for m.nextSub == 0 || m.subs[m.nextSub] != nil {
+		m.nextSub++
+	}
+	return m.nextSub
 }
 
 func (m *subscriptionManager) get(id uint32, sess *Session) *subscription {
@@ -310,13 +335,9 @@ func (s *Server) createSubscription(ctx context.Context, r *Request) (ua.Respons
 
 	m := s.subs
 	m.mu.Lock()
-	m.nextSub++
-	for m.nextSub == 0 || m.subs[m.nextSub] != nil {
-		m.nextSub++
-	}
 	sub := &subscription{
 		srv:                s,
-		id:                 m.nextSub,
+		id:                 m.newID(),
 		session:            r.Session,
 		publishingInterval: d,
 		maxKeepAlive:       ka,
