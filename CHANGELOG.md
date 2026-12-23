@@ -4,6 +4,10 @@
 
 與 gopcua 基準的逐項差異見 [docs/CHANGES.md](docs/CHANGES.md)。
 
+## 未發布
+
+- `certs.Store`：以相同檔名覆寫信任憑證、簽發者憑證或 CRL 也會自動重新載入。之前只看資料夾的修改時間，覆寫檔案不會改變它，更新 CRL 後被撤銷的憑證仍被接受，直到重新啟動或資料夾有檔案增減。
+
 ## v0.2.5（2026-12-22）
 
 - 伺服器：`Limits` 增加 `MaxMonitoredItemsPerSession` 與 `MaxMonitoredItems`（整台伺服器）監控項目上限，超過的項目回 `BadTooManyMonitoredItems`。預設 0，不限制。

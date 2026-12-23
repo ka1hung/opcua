@@ -4,6 +4,10 @@
 
 Every difference from the gopcua base is listed in [docs/CHANGES.md](docs/CHANGES.md) (Chinese only).
 
+## Unreleased
+
+- `certs.Store` also reloads when a trusted certificate, issuer certificate or CRL is overwritten under the same file name. It only looked at the directory's modification time, which overwriting a file does not change, so after a CRL update a revoked certificate was still accepted until a restart or until a file was added or removed.
+
 ## v0.2.5 (2026-12-22)
 
 - Server: `Limits` has `MaxMonitoredItemsPerSession` and `MaxMonitoredItems` (whole server); items above a limit get `BadTooManyMonitoredItems`. The default, 0, is no limit.

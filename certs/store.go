@@ -12,7 +12,7 @@
 //	                      to review and move to trusted/certs
 //
 // Certificates are read as DER (.der, .cer) or PEM (.pem, .crt). The store
-// notices files added or removed by an operator without a restart.
+// notices files an operator adds, removes or overwrites without a restart.
 package certs
 
 import (
@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -66,11 +67,44 @@ type Store struct {
 	dir  string
 	opts Options
 
-	mu       sync.Mutex
-	loadedAt map[string]time.Time // directory -> mtime at last load
-	trusted  []*x509.Certificate
-	issuers  []*x509.Certificate
-	crls     []*x509.RevocationList
+	mu      sync.Mutex
+	loaded  map[string][]fileStamp // directory -> its files at last load
+	trusted []*x509.Certificate
+	issuers []*x509.Certificate
+	crls    []*x509.RevocationList
+}
+
+// fileStamp identifies a version of a file without reading it.
+type fileStamp struct {
+	name string
+	size int64
+	mod  int64 // mtime in ns
+}
+
+// stampDir returns the stamps of the files in dir, sorted by name.
+func stampDir(dir string) ([]fileStamp, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]fileStamp, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		var fi os.FileInfo
+		if e.Type()&os.ModeSymlink != 0 {
+			fi, err = os.Stat(filepath.Join(dir, e.Name())) // the file it points to
+		} else {
+			fi, err = e.Info()
+		}
+		st := fileStamp{name: e.Name()}
+		if err == nil { // else it was just removed, or is a dangling link
+			st.size, st.mod = fi.Size(), fi.ModTime().UnixNano()
+		}
+		out = append(out, st)
+	}
+	return out, nil
 }
 
 // Open opens the store in dir, creating its directories if needed.
@@ -102,15 +136,22 @@ func (s *Store) issuerCerts() string   { return filepath.Join(s.dir, "issuers", 
 func (s *Store) issuerCRL() string     { return filepath.Join(s.dir, "issuers", "crl") }
 func (s *Store) rejectedCerts() string { return filepath.Join(s.dir, "rejected", "certs") }
 
-func (s *Store) dirs() []string {
-	return []string{s.trustedCerts(), s.trustedCRL(), s.issuerCerts(), s.issuerCRL(), s.rejectedCerts()}
+// loadedDirs are the directories reload reads.
+func (s *Store) loadedDirs() []string {
+	return []string{s.trustedCerts(), s.trustedCRL(), s.issuerCerts(), s.issuerCRL()}
 }
 
-// refresh reloads the store when an operator changed one of its
-// directories since the last load. Called with s.mu held.
+func (s *Store) dirs() []string { return append(s.loadedDirs(), s.rejectedCerts()) }
+
+// refresh reloads the store when an operator added, removed or overwrote a
+// file in one of its directories since the last load. It lists the
+// directories but reads no file, as it runs for every certificate checked.
+// The mtime of a directory would not do: overwriting a file in place does
+// not change it. A file replaced by one of the same size and mtime goes
+// unnoticed; Reload reads it. Called with s.mu held.
 func (s *Store) refresh() error {
-	for _, d := range []string{s.trustedCerts(), s.trustedCRL(), s.issuerCerts(), s.issuerCRL()} {
-		fi, err := os.Stat(d)
+	for _, d := range s.loadedDirs() {
+		stamps, err := stampDir(d)
 		if os.IsNotExist(err) {
 			// An operator removed a directory: recreate the layout.
 			for _, d := range s.dirs() {
@@ -123,7 +164,7 @@ func (s *Store) refresh() error {
 		if err != nil {
 			return err
 		}
-		if !fi.ModTime().Equal(s.loadedAt[d]) {
+		if !slices.Equal(stamps, s.loaded[d]) {
 			return s.reload()
 		}
 	}
@@ -132,14 +173,15 @@ func (s *Store) refresh() error {
 
 // reload reads all trusted and issuer certificates and CRLs.
 func (s *Store) reload() error {
-	loadedAt := map[string]time.Time{}
-	stamp := func(d string) {
-		if fi, err := os.Stat(d); err == nil {
-			loadedAt[d] = fi.ModTime()
+	// Stamp before reading, so that a file written meanwhile differs from
+	// its stamp and is read again next time.
+	loaded := map[string][]fileStamp{}
+	for _, d := range s.loadedDirs() {
+		stamps, err := stampDir(d)
+		if err != nil {
+			return err
 		}
-	}
-	for _, d := range []string{s.trustedCerts(), s.trustedCRL(), s.issuerCerts(), s.issuerCRL()} {
-		stamp(d)
+		loaded[d] = stamps
 	}
 	trusted, err := readCertDir(s.trustedCerts())
 	if err != nil {
@@ -157,7 +199,7 @@ func (s *Store) reload() error {
 		}
 		crls = append(crls, l...)
 	}
-	s.trusted, s.issuers, s.crls, s.loadedAt = trusted, issuers, crls, loadedAt
+	s.trusted, s.issuers, s.crls, s.loaded = trusted, issuers, crls, loaded
 	return nil
 }
 

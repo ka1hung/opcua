@@ -155,3 +155,7 @@
 - **`server` 監控項目總數**：`Session.items` 與 `subscriptionManager.items` 計數，`subscription.addItem` 在同一個鎖裡檢查三種上限並加入；刪除項目、訂閱結束、TransferSubscriptions 時同步增減。訂閱已結束時不再加入項目（回 `BadSubscriptionIDInvalid`）。
 - **`server` 未啟用的 session**：`sessionManager.run` 依建立時間關閉超過 `ActivationTimeout` 仍未啟用的 session；驗證途中 session 已關閉時，ActivateSession 回 `BadSessionClosed`。
 - **`server` Server 物件的變數**：`initServerObject` 對自行計算值的變數清除 CurrentWrite。
+
+## 未發布
+
+- **信任清單偵測覆寫**（`certs`）：`Store.refresh` 由比對目錄修改時間改為比對每個檔案的名稱、大小、修改時間（trusted、issuers 的憑證與 CRL），只列目錄、不讀檔。大小與修改時間都相同的替換偵測不到，需呼叫 `Reload`。
