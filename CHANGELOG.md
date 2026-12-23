@@ -4,6 +4,10 @@
 
 與 gopcua 基準的逐項差異見 [docs/CHANGES.md](docs/CHANGES.md)。
 
+## 未發布
+
+- 伺服器：`Close()` 之後舊伺服器（含整個位址空間）最長要 75 分鐘才會被回收——只要曾有任何用戶端連線（連只呼叫 GetEndpoints 也算）。原因是安全通道的 token 到期計時器在通道結束時沒有停止，回呼經通道設定一路抓住整個 `Server`；應用程式關閉後重建伺服器（例如套用新設定）時，每重建一次就多佔一份位址空間。通道結束時現在會停止計時器，並切斷計時器對通道的參照（新增 `uasc.SecureChannel.StopTimers`）；只停止計時器不夠，Go 執行期可能把已停止的計時器連同回呼留到原定的到期時間。
+
 ## v0.2.5（2026-12-22）
 
 - 伺服器：`Limits` 增加 `MaxMonitoredItemsPerSession` 與 `MaxMonitoredItems`（整台伺服器）監控項目上限，超過的項目回 `BadTooManyMonitoredItems`。預設 0，不限制。

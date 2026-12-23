@@ -1494,6 +1494,7 @@ func (s *SecureChannel) close() error {
 	defer func() {
 		close(s.closing)
 	}()
+	s.StopTimers()
 
 	s.reqLocker.unlock()
 	s.rcvLocker.unlock()

@@ -155,3 +155,7 @@
 - **`server` 監控項目總數**：`Session.items` 與 `subscriptionManager.items` 計數，`subscription.addItem` 在同一個鎖裡檢查三種上限並加入；刪除項目、訂閱結束、TransferSubscriptions 時同步增減。訂閱已結束時不再加入項目（回 `BadSubscriptionIDInvalid`）。
 - **`server` 未啟用的 session**：`sessionManager.run` 依建立時間關閉超過 `ActivationTimeout` 仍未啟用的 session；驗證途中 session 已關閉時，ActivateSession 回 `BadSessionClosed`。
 - **`server` Server 物件的變數**：`initServerObject` 對自行計算值的變數清除 CurrentWrite。
+
+## 未發布
+
+- **安全通道計時器留住整個伺服器**（`uasc`、`server`）：伺服器通道的 token 到期計時器（`time.AfterFunc`，lifetime × 1.25，最長 75 分鐘）在通道結束時沒有停止，回呼經 `Config.AllowedSecurity` 抓住整個 `Server`，`Close` 後的伺服器要等計時器觸發才可回收。`uasc` 新增 `SecureChannel.StopTimers`（停止計時器並不再設定，`instancesMu` 保護），`SecureChannel.Close` 也會呼叫；`server` 在通道連線結束時呼叫。`Timer.Stop` 只做標記，計時器與回呼可能留在執行期的計時器堆積直到原定時間，所以回呼只抓小物件 `tokenExpiry`，經 `atomic.Pointer` 找通道，停止時與續期換掉時清空指標；與回呼同時發生時，回呼在 `instancesMu` 下確認自己仍是通道目前的到期計時器才關閉連線。測試輔助套件 `internal/timertest` 確認物件在執行期仍保留已停止計時器時就能回收。
